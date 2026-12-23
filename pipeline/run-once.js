@@ -349,6 +349,8 @@ async function runPipeline(configEnvio) {
       usuarios_unicos: kpis.usuarios_unicos,
       kwh_total:       kpis.kwh_total,
       ingresos_netos:  kpis.ingresos_netos,
+      tasa_ocupacion:  kpis.tasa_ocupacion,
+      ocupacion_dias:  Array.isArray(kpis.ocupacion_detalle) ? kpis.ocupacion_detalle.length : 0,
       ultimo_dia:      kpis.ultimo_dia,
       tiene_kpis_dia:  !!kpis.kpis_ultimo_dia,
       error:           kpis.error,
@@ -402,8 +404,9 @@ async function runPipeline(configEnvio) {
       fecha,
       dashboardBase: dashBase,
       claveAcceso,
-      ultimoDia,         // ← añade &day=YYYY-MM-DD si está disponible
+      ultimoDia,
     });
+
     log.info(`URL dashboard: ${dashboardUrl.slice(0, 150)}${dashboardUrl.length > 150 ? '...' : ''}`);
 
     // PASO 3b: Actualizar informe en NocoDB con URLs
@@ -437,6 +440,8 @@ async function runPipeline(configEnvio) {
       urlDashboard: dashboardUrl, fecha,
       kpis:         kpisCorreo,   // ← KPIs del último día si están disponibles
       ultimoDia,                  // ← para mostrar la etiqueta de fecha en el correo
+      modelo:           modeloDef.id,          // ← 'consolidado' cambia de plantilla y añade las 2 tablas
+      tablasEstaciones: kpis.tablas_estaciones || null,
       informeId,
       // Pasar contactos pre-cargados → send-report-email NO hace GET extra a NocoDB
       contactos: contactos.length ? contactos : null,
