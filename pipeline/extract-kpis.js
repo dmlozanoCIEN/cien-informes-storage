@@ -31,6 +31,9 @@ try {
    Usa el método de ENERGÍA, idéntico al dashboard consolidado: el número del
    correo y el del informe deben coincidir siempre. */
 const { calcularOcupacion, VENTANA_OPERACION_HORAS } = require('./ocupacion');
+/* Tabla por estación del informe CONSOLIDADO (aditivo). Solo se usa para el
+   modelo `consolidado`; los KPIs y el informe v2 no dependen de ella. */
+const TablaEstaciones = require('./tabla-estaciones');
 
 // ─── g(): busca un valor en una fila por múltiples nombres alternativos ───────
 // Normaliza a minúsculas + colapsa espacios múltiples para máxima compatibilidad
@@ -164,6 +167,10 @@ function extractKpis(buffer) {
        forma de que ambos números coincidan. */
     const sesionesOcupacion = [];
 
+    /* Filas normalizadas para la tabla por estación (consolidado). Aditivo:
+       no cambia ninguno de los totales de arriba. */
+    const sesionesTabla = [];
+
     for (const sheetName of wb.SheetNames) {
       const ws   = wb.Sheets[sheetName];
       const rows = XLSX.utils.sheet_to_json(ws, { defval: null });
@@ -251,6 +258,21 @@ function extractKpis(buffer) {
 
         const dateStr = parseFecha(startedAtRaw);
 
+        // ── Desglose por estación (tabla del consolidado). Aditivo ───────────
+        if (dateStr) {
+          sesionesTabla.push({
+            loc:      String(g(row, 'location') || '').trim() || 'Sin locación',
+            city:     String(g(row, 'city', 'ciudad') || g(row, 'partner') || g(row, 'location') || 'Sin ciudad').trim(),
+            evse:     String(g(row, 'evse id', 'evse_id') || '').trim(),
+            evseName: String(g(row, 'evse name', 'evse_name') || '').trim(),
+            rawType:  g(row, 'session type', 'session_type', 'tipo'),
+            kwh,
+            ingreso:  amount - idling,
+            uid:      member.toLowerCase(),   // mismo criterio que usuariosSet
+            dateStr,
+          });
+        }
+
         if (dateStr) {
           filasConFecha++;
           if (!porDia[dateStr]) {
@@ -321,6 +343,15 @@ function extractKpis(buffer) {
       };
     }
 
+    // ── Tablas por estación: último día y mes del último día (aditivo) ────────
+    // Solo se calculan si hay día detectado; el resto del objeto no cambia.
+    let tablasEstaciones = null;
+    try {
+      tablasEstaciones = TablaEstaciones.construirTablas(sesionesTabla, ultimoDia);
+    } catch (errTabla) {
+      console.warn(`[extract-kpis] Tabla por estación no generada: ${errTabla.message}`);
+    }
+
     // ── Resumen ───────────────────────────────────────────────────────────────
     console.log(`[extract-kpis] ═══ RESUMEN ═════════════════════════════════`);
     console.log(`  Sesiones:        ${totalSesiones}`);
@@ -362,6 +393,8 @@ function extractKpis(buffer) {
       kpis_ultimo_dia: kpisUltimoDia,
       // Detalle por día — aditivo, para diagnóstico y para el dashboard.
       ocupacion_detalle: ocupacion.detalle,
+      // Tablas por estación (último día y mes) — aditivo, solo para el consolidado.
+      tablas_estaciones: tablasEstaciones,
     };
 
   } catch (err) {
