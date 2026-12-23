@@ -1,9 +1,19 @@
 name: CIEN - Envio Automatico de Informes
-# Actualizado: 2026-08-17 — forzar reconocimiento de schedule
 
+# ─── CUÁNDO SE EJECUTA ────────────────────────────────────────────────────────
+# Cron en UTC: Colombia es UTC-5.
+# Para ejecutar a las 05:45 PM Colombia → 22:45 UTC
+# Para ejecutar a las 08:00 AM Colombia → 13:00 UTC
+# Formato: 'minuto hora * * *'
+#
+# PERSONALIZA las horas aquí para que coincidan con tus aliados:
 on:
   schedule:
-    - cron: '5 4 * * *'   # 11:05 PM Colombia (UTC-5)
+    - cron: '45 22 * * *'   # 05:45 PM Colombia (UTC-5) — todos los días
+  # Descomenta para agregar más horarios:
+  # - cron: '0 13 * * *'   # 08:00 AM Colombia
+
+  # Permite ejecutar manualmente desde GitHub → Actions → Run workflow
   workflow_dispatch:
     inputs:
       aliado_id:
@@ -16,9 +26,11 @@ on:
         default: 'false'
         type: boolean
 
+# ─── PERMISOS ─────────────────────────────────────────────────────────────────
 permissions:
   contents: read
 
+# ─── JOB PRINCIPAL ────────────────────────────────────────────────────────────
 jobs:
   enviar-informes:
     name: Enviar Informes CIEN
@@ -26,42 +38,64 @@ jobs:
     timeout-minutes: 15
 
     steps:
+      # 1. Descargar el código del repo
       - name: 📥 Checkout código
         uses: actions/checkout@v4
 
+      # 2. Configurar Node.js 20
       - name: ⚙️ Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: '20'
+          cache: 'npm'
 
+      # 3. Instalar dependencias (dotenv, node-cron)
       - name: 📦 Instalar dependencias
-        run: npm install
+        run: npm ci
 
+      # 4. Ejecutar el pipeline
+      # Las variables de entorno vienen de los Secrets configurados en GitHub
       - name: 🚀 Ejecutar pipeline de informes
         env:
+          # ── NocoDB ──────────────────────────────────────────────
           NOCODB_API_URL:                   ${{ secrets.NOCODB_API_URL }}
           NOCODB_API_TOKEN:                 ${{ secrets.NOCODB_API_TOKEN }}
           NOCODB_TABLE_ALIADOS:             ${{ secrets.NOCODB_TABLE_ALIADOS }}
           NOCODB_TABLE_ALIADO_INFORMES:     ${{ secrets.NOCODB_TABLE_ALIADO_INFORMES }}
           NOCODB_TABLE_ALIADO_CONFIG_ENVIO: ${{ secrets.NOCODB_TABLE_ALIADO_CONFIG_ENVIO }}
+
+          # ── EmailJS ─────────────────────────────────────────────
           EMAILJS_SERVICE_ID:  ${{ secrets.EMAILJS_SERVICE_ID }}
           EMAILJS_TEMPLATE_ID: ${{ secrets.EMAILJS_TEMPLATE_ID }}
+          # Plantilla SOLO del modelo consolidado (dos tablas por estación). Crear el secret antes de activar el modelo.
+          EMAILJS_TEMPLATE_ID_CONSOLIDADO: ${{ secrets.EMAILJS_TEMPLATE_ID_CONSOLIDADO }}
           EMAILJS_PUBLIC_KEY:  ${{ secrets.EMAILJS_PUBLIC_KEY }}
           EMAILJS_PRIVATE_KEY: ${{ secrets.EMAILJS_PRIVATE_KEY }}
+
+          # ── Dashboard URL ────────────────────────────────────────
           DASHBOARD_BASE_URL:   ${{ secrets.DASHBOARD_BASE_URL }}
           REPORT_TOKEN_SECRET:  ${{ secrets.REPORT_TOKEN_SECRET }}
+
+          # ── GitHub (para subir Excel al repo) ───────────────────
+          # Nota: nombres sin prefijo GITHUB_ (reservado por GitHub)
           GH_TOKEN:    ${{ secrets.GH_TOKEN }}
           GH_OWNER:    ${{ secrets.GH_OWNER }}
           GH_REPO:     ${{ secrets.GH_REPO }}
           GH_BRANCH:   ${{ secrets.GH_BRANCH }}
           GH_BASEPATH: ${{ secrets.GH_BASEPATH }}
           GH_CDN_BASE: ${{ secrets.GH_CDN_BASE }}
+
+          # ── Scheduler ────────────────────────────────────────────
           RUN_MODE:  'github-actions'
           LOG_LEVEL: 'info'
+
+          # ── Inputs del workflow_dispatch (ejecución manual) ─────
           ALIADO_ID_FILTER: ${{ github.event.inputs.aliado_id }}
           DRY_RUN:          ${{ github.event.inputs.dry_run }}
+
         run: node pipeline/run-once.js
 
+      # 5. Subir log como artefacto (visible en GitHub Actions)
       - name: 📋 Guardar log
         if: always()
         uses: actions/upload-artifact@v4
