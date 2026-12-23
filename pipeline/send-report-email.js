@@ -32,8 +32,9 @@ const CONFIG = {
   emailjsApiUrl:   'https://api.emailjs.com/api/v1.0/email/send',
   serviceId:       process.env.EMAILJS_SERVICE_ID  || 'service_jb9msan',
   templateId:      process.env.EMAILJS_TEMPLATE_ID || 'template_xx6ptyn',
-  // Plantilla propia del modelo consolidado (dos tablas por estación). Sin ella, el envío consolidado falla en vez de usar la de v2.
-  templateIdConsolidado: process.env.EMAILJS_TEMPLATE_ID_CONSOLIDADO || '',
+  // Plantilla propia del modelo consolidado (dos tablas por estación).
+  // Si el secret llega vacío o con espacios, usa el ID publicado (mismo que js/config.js). Nunca usa la plantilla v2.
+  templateIdConsolidado: (process.env.EMAILJS_TEMPLATE_ID_CONSOLIDADO || '').trim() || 'template_taaagwv',
   publicKey:       process.env.EMAILJS_PUBLIC_KEY  || 'YgxsExDPLHFff0odM',
   privateKey:      process.env.EMAILJS_PRIVATE_KEY || '',  // REQUERIDO para HTTP API
 
