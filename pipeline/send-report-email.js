@@ -23,6 +23,8 @@
 'use strict';
 
 const https = require('https');
+/* Tablas por estación del informe CONSOLIDADO (solo se usan con modelo 'consolidado'). */
+const TablaEstaciones = require('./tabla-estaciones');
 
 // ─── Configuración ───────────────────────────────────────────────────────────
 const CONFIG = {
@@ -30,6 +32,8 @@ const CONFIG = {
   emailjsApiUrl:   'https://api.emailjs.com/api/v1.0/email/send',
   serviceId:       process.env.EMAILJS_SERVICE_ID  || 'service_jb9msan',
   templateId:      process.env.EMAILJS_TEMPLATE_ID || 'template_xx6ptyn',
+  // Plantilla propia del modelo consolidado (dos tablas por estación). Sin ella, el envío consolidado falla en vez de usar la de v2.
+  templateIdConsolidado: process.env.EMAILJS_TEMPLATE_ID_CONSOLIDADO || '',
   publicKey:       process.env.EMAILJS_PUBLIC_KEY  || 'YgxsExDPLHFff0odM',
   privateKey:      process.env.EMAILJS_PRIVATE_KEY || '',  // REQUERIDO para HTTP API
 
@@ -108,11 +112,11 @@ async function nocoRequest(endpoint, method = 'GET', body = null) {
  * @param {object} templateParams  Variables de la plantilla EmailJS
  * @returns {Promise<{ok:boolean, status:number, body:string}>}
  */
-async function emailjsSend(templateParams) {
+async function emailjsSend(templateParams, templateId = CONFIG.templateId) {
   return new Promise((resolve, reject) => {
     const payload = JSON.stringify({
       service_id:      CONFIG.serviceId,
-      template_id:     CONFIG.templateId,
+      template_id:     templateId,
       user_id:         CONFIG.publicKey,
       accessToken:     CONFIG.privateKey, // Requerido para Node.js (no browser)
       template_params: templateParams,
@@ -327,6 +331,8 @@ async function sendReportEmail({
   ultimoDia = null,
   informeId = null,
   contactos: contactosManuales = null,
+  modelo = null,            // 'v2' | 'consolidado' (dashboard_modelo del aliado)
+  tablasEstaciones = null,  // salida de extractKpis().tablas_estaciones (solo consolidado)
 }) {
   const logPrefix = `[Email] ${aliadoNombre || aliadoId} | ${reportUuid.slice(0, 8)}…`;
   console.log(`${logPrefix} → Iniciando envío de informe...`);
@@ -337,6 +343,20 @@ async function sendReportEmail({
       'Obtenerla en: https://dashboard.emailjs.com/admin/account'
     );
   }
+
+  // ── 0. Plantilla según el modelo ──────────────────────────────────────────
+  // Solo el modelo consolidado cambia de plantilla. v2 sigue igual que siempre.
+  const esConsolidado = String(modelo || '').trim().toLowerCase() === 'consolidado';
+  const plantillaId   = esConsolidado ? CONFIG.templateIdConsolidado : CONFIG.templateId;
+  if (esConsolidado && !plantillaId) {
+    throw new Error(
+      'EMAILJS_TEMPLATE_ID_CONSOLIDADO no configurado: el informe consolidado necesita su propia plantilla.'
+    );
+  }
+  const bloqueTablas = esConsolidado
+    ? TablaEstaciones.correoConsolidado(tablasEstaciones)
+    : null;
+  console.log(`${logPrefix} → Plantilla: ${plantillaId}${esConsolidado ? ' (consolidado, 2 tablas)' : ''}`);
 
   // ── 1. Obtener contactos ──────────────────────────────────────────────────
   // Si vienen pre-cargados desde run-once.js (ya se hizo el GET del aliado),
@@ -424,7 +444,19 @@ async function sendReportEmail({
       // Metadata interna (para trazabilidad en EmailJS Activity)
       report_uuid:     reportUuid,
       aliado_id:       aliadoId,
+
+      // Bloque de tablas por estación (solo modelo consolidado; v2 no lo recibe)
+      ...(bloqueTablas || {}),
     };
+
+    // Diagnóstico de tamaño (EmailJS rechaza más de 50 KB de variables).
+    if (bloqueTablas) {
+      const tam = TablaEstaciones.tamanoVariables(templateParams);
+      console.log(`${logPrefix} → Tamaño variables consolidado: ${tam.kb} KB (límite 50 KB)`);
+      if (tam.bytes > TablaEstaciones.LIMITE_BYTES) {
+        console.warn(`${logPrefix} ⚠️ Variables grandes: ` + tam.mayores.map(m => `${m.clave} ${m.kb} KB`).join(', '));
+      }
+    }
 
     // Reintentos por contacto
     let enviado = false;
@@ -433,7 +465,7 @@ async function sendReportEmail({
     for (let attempt = 1; attempt <= CONFIG.maxRetries; attempt++) {
       try {
         console.log(`${logPrefix} → Enviando a ${contacto.email} (intento ${attempt}/${CONFIG.maxRetries})...`);
-        const result = await emailjsSend(templateParams);
+        const result = await emailjsSend(templateParams, plantillaId);
 
         if (result.ok) {
           enviado = true;
