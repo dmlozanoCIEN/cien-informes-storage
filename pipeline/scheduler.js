@@ -38,6 +38,7 @@ const { downloadExcel }      = require('./download-excel');
 const { uploadExcel }        = require('./upload-to-repo');
 const { generateReportUrl, generateUUID } = require('./generate-report-url');
 const { sendReportEmail }    = require('./send-report-email');
+const { extractKpis }        = require('./extract-kpis');
 /* Modelo de dashboard (v2 | consolidado). Espejo de _AUTO_DASHBOARDS en
    js/aliados.js: el cron y el botón del panel deben elegir el mismo HTML. */
 const { modeloDashboard, baseDashboardPara, esModeloConocido } = require('./dashboard-modelo');
@@ -335,14 +336,24 @@ async function runPipelineForAliado(configEnvio) {
 
     // ── PASO 6: Enviar correos ────────────────────────────────────────────
     log.info(`${prefix} → [4/5] Enviando correos por EmailJS...`);
+    /* Consolidado: plantilla propia con dos tablas por estación. Solo este modelo
+       calcula el desglose; v2 sigue exactamente igual (sin tablas, plantilla por defecto). */
+    const esConsolidadoSch = modeloDef.id === 'consolidado';
+    const kpisSch = esConsolidadoSch ? extractKpis(downloadResult.buffer) : null;
+
     const sendResult = await sendReportEmail({
       aliadoId,
       aliadoNombre,
       reportUuid,
       urlDashboard: dashboardUrl,
       fecha,
-      kpis:         {}, // Los KPIs se calcularán al abrir el dashboard (client-side)
+      // v2: sin KPIs (se calculan en el dashboard, igual que siempre).
+      // Consolidado: KPIs del último día, para las variables del correo.
+      kpis:         esConsolidadoSch ? (kpisSch.kpis_ultimo_dia || {}) : {},
+      ultimoDia:    esConsolidadoSch ? (kpisSch.ultimo_dia || null) : null,
       informeId,
+      modelo:           modeloDef.id,
+      tablasEstaciones: esConsolidadoSch ? (kpisSch.tablas_estaciones || null) : null,
     });
 
     log.info(
