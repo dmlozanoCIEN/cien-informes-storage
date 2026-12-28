@@ -75,13 +75,23 @@
     return String((s && (s.evse || s.evseName)) || 'sin-evse').trim();
   }
 
+  /* Cargador físico: conectores de un mismo equipo = un cargador (igual que el dashboard). */
+  function claveCargadorFisico(s) {
+    var base = String((s && s.evseName) || '').trim();
+    var k = base
+      .replace(/\b(conector|connector|conn|pistola|gun)\s*[-#:.]?\s*\d+\b/gi, '')
+      .replace(/\b(ccs[12]?|chademo|gb\/?t|tipo\s*[12]|type\s*[12]|j1772|nacs)\b/gi, '')
+      .replace(/\s{2,}/g, ' ').replace(/[\s\-_\/]+$/, '').trim();
+    return (k && k !== base) ? 'EQUIPO|' + k : null;
+  }
+
   /* ─── Cálculos ──────────────────────────────────────────────────────────── */
 
   /* Agrupa las sesiones por cargador. Igual que occupancyOf() del dashboard. */
   function cargadoresDe(filas) {
     var m = new Map();
     filas.forEach(function (s) {
-      var k = chargerKey(s);
+      var k = claveCargadorFisico(s) || chargerKey(s);
       var c = m.get(k);
       if (!c) {
         var pw = extractPowerKw(s.evseName);
@@ -90,7 +100,8 @@
         m.set(k, c);
       }
       c.kwh += Number(s.kwh) || 0;
-      if (!c.power && s.evseName) c.power = extractPowerKw(s.evseName);
+      var pwFila = extractPowerKw(s.evseName);
+      if (pwFila && pwFila > (c.power || 0)) c.power = pwFila;   // máximo del equipo, no suma
       if (s.dateStr) {
         if (!c.first || s.dateStr < c.first) c.first = s.dateStr;
         if (!c.last  || s.dateStr > c.last)  c.last  = s.dateStr;
