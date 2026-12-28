@@ -81,7 +81,7 @@
     var k = base
       .replace(/\b(conector|connector|conn|pistola|gun)\s*[-#:.]?\s*\d+\b/gi, '')
       .replace(/\b(ccs[12]?|chademo|gb\/?t|tipo\s*[12]|type\s*[12]|j1772|nacs)\b/gi, '')
-      .replace(/\s{2,}/g, ' ').replace(/[\s\-_\/]+$/, '').trim();
+      .replace(/\s{2,}/g, ' ').replace(/[\s\-_\/]+$/, '').replace(/\s+[CP]\d{1,2}$/i, '').trim();
     return (k && k !== base) ? 'EQUIPO|' + k : null;
   }
 
