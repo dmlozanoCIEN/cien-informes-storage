@@ -65,6 +65,19 @@ function chargerKey(s) {
   return String((s && (s.evse || s.evseName)) || 'sin-evse').trim();
 }
 
+/* Cargador FÍSICO (igual que claveCargadorFisico() de los dashboards): los conectores
+   de un mismo equipo cuentan como UN cargador. Solo se fusiona si el nombre trae
+   marcador de conector (conector/pistola N, CCS2, CHAdeMO…). La potencia es la del
+   equipo: 120 kW = 60 kW por conector, nunca 120 × conectores. */
+function claveCargadorFisico(s) {
+  const base = String((s && s.evseName) || '').trim();
+  const k = base
+    .replace(/\b(conector|connector|conn|pistola|gun)\s*[-#:.]?\s*\d+\b/gi, '')
+    .replace(/\b(ccs[12]?|chademo|gb\/?t|tipo\s*[12]|type\s*[12]|j1772|nacs)\b/gi, '')
+    .replace(/\s{2,}/g, ' ').replace(/[\s\-_\/]+$/, '').trim();
+  return (k && k !== base) ? 'EQUIPO|' + k : null;
+}
+
 /* ─── ocupacionDeSesiones(): tasa sobre un conjunto de sesiones ──────────── */
 /**
  * @param {Array<{evse?:string, evseName?:string, fecha:string, kwh:number}>} sesiones
@@ -85,7 +98,7 @@ function ocupacionDeSesiones(sesiones, opts) {
     const kwh = Number(s.kwh);
     if (!isFinite(kwh) || kwh <= 0) continue;
 
-    const clave = chargerKey(s);
+    const clave = claveCargadorFisico(s) || chargerKey(s);
     if (!map.has(clave)) {
       map.set(clave, {
         key: clave,
@@ -101,7 +114,9 @@ function ocupacionDeSesiones(sesiones, opts) {
     c.kwh += kwh;
     c.sesiones++;
     // Si una fila no trae potencia pero otra del mismo cargador sí, se hereda
-    if (!c.power && s.evseName) c.power = extractPowerKw(s.evseName);
+    // Potencia del equipo: máximo de sus conectores, nunca la suma
+    const pwFila = extractPowerKw(s.evseName);
+    if (pwFila && pwFila > (c.power || 0)) c.power = pwFila;
     if (s.fecha) {
       if (!c.first || s.fecha < c.first) c.first = s.fecha;
       if (!c.last || s.fecha > c.last) c.last = s.fecha;
